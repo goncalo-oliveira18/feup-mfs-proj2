@@ -36,8 +36,7 @@ ghost predicate IsFirstOccurence(word: seq<byte>, buffer: seq<byte>, pos: nat)
 
 method Grep(word: seq<byte>, buffer: seq<byte>) returns (pos: int32)
   requires ValidBufferSize(|buffer|)
-  ensures pos == -1 <==> !IsSubstring(word, buffer)
-  ensures pos >= 0 <==> IsSubstring(word, buffer)
+  ensures pos < 0 <==> !IsSubstring(word, buffer)
   ensures pos >= 0 ==> 0 <= pos as int <= |buffer| - |word|
   ensures pos >= 0 ==> MatchAt(word, buffer, pos as nat)
   ensures pos >= 0 ==> IsFirstOccurence(word, buffer, pos as nat)
@@ -82,26 +81,7 @@ method Grep(word: seq<byte>, buffer: seq<byte>) returns (pos: int32)
   return -1;
 }
 
-predicate IsNewLine(b: byte)
-{
-  b == 10
-}
-
-/*
-predicate ValidLine(buffer: seq<byte>, start: nat, end: nat)
-  requires start <= end < |buffer|
-{
-  (start == 0 || buffer[start - 1] == 10) && buffer[end] == 10
-}
-
-function ExtractLine(buffer: seq<byte>, start: nat, end: nat): seq<byte>
-  requires start <= end < |buffer|
-  requires ValidLine(buffer, start, end)
-{
-  buffer[start..end]
-}
-*/
-
+predicate IsNewLine(b: byte) { b == '\n' as byte }
 
 ghost predicate IsLineValid(line: seq<byte>, isLastLine: bool)
 {
@@ -115,11 +95,6 @@ ghost predicate IsLineValid(line: seq<byte>, isLastLine: bool)
 ghost function MergeLines(lines: seq<seq<byte>>): seq<byte>  
 {
   if |lines| == 0 then [] else lines[0] + MergeLines(lines[1..])
-}
-
-ghost function SumLengths(lines: seq<seq<byte>>): int
-{
-  if |lines| == 0 then 0 else |lines[0]| + SumLengths(lines[1..])
 }
 
 lemma LemmaMergeLinesAppend(lines: seq<seq<byte>>, line: seq<byte>)
@@ -142,7 +117,6 @@ ensures MergeLines(lines + [line]) == MergeLines(lines) + line
 
 method SplitIntoLines(buffer: seq<byte>) returns (lines: seq<seq<byte>>)
   ensures MergeLines(lines) == buffer
-  ensures |MergeLines(lines)| == |buffer|
   ensures forall i :: 0 <= i <= |lines| - 1 ==> IsLineValid(lines[i], i == |lines| - 1)
   ensures forall i :: 0 <= i <= |lines| - 1 ==> |lines[i]| <= |buffer| //Needed for LineContainsWord(lines[i], CharSeqToByteSeq(search_word[..])); on main
 {
@@ -174,16 +148,31 @@ method SplitIntoLines(buffer: seq<byte>) returns (lines: seq<seq<byte>>)
   }
 }
 
-method LineContainsWord(line: seq<byte>, word: seq<byte>) returns (found: bool)
+method LineContainsWord(word: seq<byte>, line: seq<byte>) returns (found: bool)
   requires ValidBufferSize(|line|)
   ensures found <==> IsSubstring(word, line)
 {
   var pos := Grep(word, line);
-  if pos >= 0{
-    found := true;
-  }
-  else{
-    found := false;
+  found := pos >= 0;
+}
+
+method GrepLines(word: seq<byte>, lines: seq<seq<byte>>) returns (matching_lines : seq<seq<byte>>)
+  requires forall i :: 0 <= i < |lines| ==> ValidBufferSize(|lines[i]|)
+  ensures forall i :: 0 <= i < |lines| ==> (IsSubstring(word, lines[i]) <==> lines[i] in matching_lines)
+{
+  matching_lines := [];
+  var i := 0;
+
+  while i < |lines|
+    invariant 0 <= i <= |lines|
+    invariant forall j :: 0 <= j < |matching_lines| ==> IsSubstring(word, matching_lines[j])
+    invariant forall j :: 0 <= j < i ==> (IsSubstring(word, lines[j]) <==> lines[j] in matching_lines)
+  {
+    var found_word := LineContainsWord(word, lines[i]);
+    if found_word {
+      matching_lines := matching_lines + [lines[i]];
+    }
+    i := i + 1;
   }
 }
 
@@ -198,7 +187,6 @@ method PrintMatchingLines(lines: seq<seq<byte>>)
     i := i + 1;
   }
 }
-
 
 
 function CharSeqToByteSeq(chars: seq<char>): seq<byte>
@@ -228,6 +216,7 @@ method ReadFileIntoBuffer(filename: array<char>, ghost env:HostEnvironment) retu
   var file_exists := FileStream.FileExists(filename, env);
   if(!file_exists){
     print "File not found: " + filename[..] + "\n";
+    ok := false;
     return;
   }
 
@@ -309,18 +298,8 @@ method {:main} Main(ghost env:HostEnvironment)
   }
   else{
     var lines := SplitIntoLines(buffer);
-    var matching_lines : seq<seq<byte>> := [];
-    var i := 0;
-    while (i < |lines|)
-      invariant ValidSearchWord(search_word[..])
-    {
-      var found_word := LineContainsWord(lines[i], CharSeqToByteSeq(search_word[..]));
-      if found_word {
-        matching_lines := matching_lines + [lines[i]];
-      }
-      i := i + 1;
-    }
 
+    var matching_lines := GrepLines(CharSeqToByteSeq(search_word[..]), lines);
     PrintMatchingLines(matching_lines);
   }
 
