@@ -30,13 +30,14 @@ ghost predicate IsSubstring(word: seq<byte>, buffer: seq<byte>)
 
 ghost predicate IsFirstOccurence(word: seq<byte>, buffer: seq<byte>, pos: nat)
 {
-  MatchAt(word, buffer, pos) && forall i :: 0 <= i < |buffer| - |word| + 1 ==> MatchAt(word, buffer, i) ==> pos <= i
+  MatchAt(word, buffer, pos) && 
+  forall i :: 0 <= i < pos ==> !MatchAt(word, buffer, i)
 }
 
 method Grep(word: seq<byte>, buffer: seq<byte>) returns (pos: int32)
   requires ValidBufferSize(|buffer|)
   ensures pos == -1 <==> !IsSubstring(word, buffer)
-  ensures pos >= 0 <==> 0 <= pos as int <= |buffer| - |word|
+  ensures pos >= 0 ==> 0 <= pos as int <= |buffer| - |word|
   ensures pos >= 0 ==> MatchAt(word, buffer, pos as nat)
   ensures pos >= 0 ==> IsFirstOccurence(word, buffer, pos as nat)
 {
@@ -49,7 +50,7 @@ method Grep(word: seq<byte>, buffer: seq<byte>) returns (pos: int32)
   }
 
   while(i <= file_len - word_len)
-    //invariant 0 <= i <= file_len - word_len + 1
+   invariant 0 <= i <= file_len - word_len + 1
     invariant forall index :: 0 <= index < i ==> !MatchAt(word[..], buffer, index)
   {
     var j := 0;
@@ -57,7 +58,6 @@ method Grep(word: seq<byte>, buffer: seq<byte>) returns (pos: int32)
     
     while(j < word_len)
       invariant 0 <= j <= word_len
-      //invariant buffer[i..i+j] == word[..j]
       invariant MatchAt(word[..j], buffer, i)
     {
       if word[j] != buffer[i+j]
@@ -65,19 +65,16 @@ method Grep(word: seq<byte>, buffer: seq<byte>) returns (pos: int32)
         found_match := false;
         break;
       }
-      //assert word[..j + 1][..j] == word[..j];
+      assert word[..j + 1][..j] == word[..j];
       j := j + 1;
 
     }
     
     assert found_match ==> buffer[i..i+|word|] == word[..];
-    //assert !found_match ==> buffer[i..i+|word|] != word[..];
     if found_match{
       return i as int32;
     }
     
-    //assert buffer[i..i+|word|] != word[..];
-    //assert !MatchAt(word[..], buffer, i);
     i := i + 1;
   }
 
@@ -96,6 +93,8 @@ method ReadFileIntoBuffer(filename: array<char>, ghost env:HostEnvironment) retu
   modifies env.ok
   modifies env.files
   ensures ValidBufferSize(|buffer|)
+  ensures ok  ==> env.ok.ok()
+  ensures !ok ==> buffer == []
 {
   ok := true;
   buffer := [];
@@ -103,13 +102,6 @@ method ReadFileIntoBuffer(filename: array<char>, ghost env:HostEnvironment) retu
   var file_exists := FileStream.FileExists(filename, env);
   if(!file_exists){
     print "File not found: " + filename[..] + "\n";
-    return;
-  }
-
-  var target_file_exists := FileStream.FileExists(filename, env);
-  if(!target_file_exists){
-    print "File not found: " + filename[..] + "\n";
-    ok := false;
     return;
   }
 
