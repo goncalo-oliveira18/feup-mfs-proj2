@@ -86,6 +86,8 @@ method ComputePrefixFunction(P: seq<byte>) returns (pi: seq<nat>)
 requires |P| >= 1
 ensures |pi| == |P|
 ensures forall q :: 1 <= q < |P| ==> IsMaxProperPrefixSuffix(P, q, pi[q])
+ensures forall x :: 0 <= x < |pi| ==> pi[x] <= x
+ensures forall x :: 1 <= x < |pi| ==> pi[x] <= pi[x-1] + 1
 {
   var m := |P|;
   var pi_array := new nat[m](i => 0);
@@ -158,6 +160,67 @@ ensures forall q :: 1 <= q < |P| ==> IsMaxProperPrefixSuffix(P, q, pi[q])
   return pi_array[..];
 }
 
+// True when word appears in buffer starting exactly at pos
+ghost predicate MatchAt(word: seq<byte>, buffer: seq<byte>, pos: nat)
+{
+    pos + |word| <= |buffer| && word == buffer[pos .. pos + |word|]
+}
+
+ghost predicate IsOrdered(sequence: seq<nat>)
+{
+  forall i, j :: 0 <= i < j < |sequence| ==> sequence[i] < sequence[j] 
+}
+
+// Searches for all occurrences of pattern P in text T using the KMP algorithm.
+// Returns the starting positions of all matches in order (CLRS KMP-MATCHER).
+method KMPMatcher(T: seq<byte>, P: seq<byte>) returns (shifts: seq<nat>)
+  requires |P| >= 1 && |T| >= 0
+  ensures IsOrdered(shifts)
+  ensures forall x :: 0 <= x < |shifts| ==> MatchAt(P, T, shifts[x])
+{
+  var n := |T|;
+  var m := |P|;
+  var pi : seq<nat> := ComputePrefixFunction(P);
+  var q := 0; // Number of characters matched so far
+  shifts := [];
+
+  for i := 0 to n
+  invariant 0 <= q < m
+  // q characters have been matched, so q cannot exceed i
+  invariant q <= i
+  invariant IsOrdered(shifts)
+  // Every recorded shift ends before the current position
+  invariant |shifts| > 0 ==> shifts[|shifts| - 1] <= i - m
+  // Every recorded shift is a valid match
+  invariant forall x :: 0 <= x < |shifts| ==> MatchAt(P, T, shifts[x])
+  // The prefix of P of length q perfectly matches the text slice ending at i
+  invariant P[..q] == T[i - q .. i]
+  {
+    // Fall back through π*(q) until we find a character match or exhaust candidates
+    // (CLRS lines 6-7: simulates automaton state transitions via the prefix function)
+    while q > 0 && P[q] != T[i]
+      invariant 0 <= q
+      decreases q
+      invariant P[..q] == T[i - q .. i]
+    {
+      q := pi[q - 1];
+    }
+
+    // Extend the match by one character if possible (CLRS line 8-9)
+    assert P[q] == T[i] ==> P[..q + 1] == T[i - q .. i + 1];
+    if P[q] == T[i] {
+      q := q + 1;
+    }
+
+    // A full match has been found: record the shift and reset via π (CLRS lines 10-12)
+    if q == m {
+      shifts := shifts + [i - m + 1];
+      q := pi[q - 1]; 
+    }
+    
+  }
+  return shifts;
+}
 
 method {:main} Main(ghost env:HostEnvironment?)
   requires env != null && env.Valid() && env.ok.ok()
