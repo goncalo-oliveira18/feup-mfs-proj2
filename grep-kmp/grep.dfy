@@ -244,12 +244,16 @@ method SplitIntoLinesWithOffsets(buffer: seq<byte>) returns (lines: seq<seq<byte
   ensures MergeLines(lines) == buffer
   ensures |buffer| == 0 ==> lines == [] && offsets == []
   ensures |lines| == |offsets|
-  // Each line is structurally valid
+  // Every line ends with '\n', except possibly the last (EOF line)
   ensures forall i :: 0 <= i < |lines| ==> IsLineValid(lines[i], i == |lines| - 1)
+   // Each line fits within the buffer
   ensures forall i :: 0 <= i < |lines| ==> |lines[i]| <= |buffer|
-  // Key property: each offset points to the start of that line in buffer
+  // Each offset is in bounds: the line slice fits within the buffer
   ensures forall i :: 0 <= i < |offsets| ==> offsets[i] + |lines[i]| <= |buffer|
+  // Each line is exactly the buffer slice starting at its offset
   ensures forall i :: 0 <= i < |offsets| ==> buffer[offsets[i]..offsets[i] + |lines[i]|] == lines[i]
+  // Offsets are strictly increasing: lines appear in order and never overlap
+  ensures IsOrdered(offsets)
 {
   var i := 0;
   lines := [];
@@ -260,15 +264,19 @@ method SplitIntoLinesWithOffsets(buffer: seq<byte>) returns (lines: seq<seq<byte
   while i < |buffer|
     invariant 0 <= i <= |buffer|
     invariant |lines| == |offsets|
-    // Reconstructs our exact file progress up to index i
+    // Completed lines plus the current partial line reconstruct the buffer up to i
     invariant MergeLines(lines) + line == buffer[..i]
     // Current line being built has no newline yet
     invariant forall j :: 0 <= j < |line| ==> !IsNewLine(line[j])
     invariant forall j :: 0 <= j <= |lines| - 1 ==> IsLineValid(lines[j], false)
     invariant forall j :: 0 <= j < |lines| ==> |lines[j]| <= |buffer|
+    // line_start tracks where the current partial line began in buffer
     invariant line_start + |line| == i
     invariant forall j :: 0 <= j < |offsets| ==> offsets[j] + |lines[j]| <= |buffer|
     invariant forall j :: 0 <= j < |offsets| ==> buffer[offsets[j]..offsets[j] + |lines[j]|] == lines[j]
+    // All recorded offsets lie strictly before line_start, enabling the monotonicity proof on append
+    invariant forall j :: 0 <= j < |offsets| ==> offsets[j] < line_start
+    invariant forall i, j :: 0 <= i < j < |offsets| ==> offsets[i] < offsets[j]
   {
     line := line + [buffer[i]];
     if IsNewLine(buffer[i])
@@ -297,6 +305,7 @@ method GrepLinesKMP(word: seq<byte>, buffer: seq<byte>, lines: seq<seq<byte>>, o
   requires MergeLines(lines) == buffer
   requires ValidBufferSize(|buffer|)
   requires |lines| == |offsets|
+  requires IsOrdered(offsets)
   requires forall i :: 0 <= i < |offsets| ==> offsets[i] + |lines[i]| <= |buffer|
   requires forall i :: 0 <= i < |offsets| ==> buffer[offsets[i]..offsets[i] + |lines[i]|] == lines[i]
   // Correctness: Every output line structurally contains the target pattern
@@ -335,16 +344,13 @@ method GrepLinesKMP(word: seq<byte>, buffer: seq<byte>, lines: seq<seq<byte>>, o
     // Strong invariant: word is fully contained in each matched line
     invariant forall j :: 0 <= j < |matching_lines| ==> IsSubstring(word, matching_lines[j])
     invariant forall j :: 0 <= j < |matching_lines| ==> matching_lines[j] == lines[matching_indices[j]]
-    // Chronological safety: Skipped lines are confirmed to sit behind the active shift position
-    invariant si < |shifts| ==> forall idx :: 0 <= idx < li ==> offsets[idx] + |lines[idx]| <= shifts[si]
     decreases |shifts| - si
-  { // Chronological safety: Skipped lines are confirmed to sit behind the active shift position
+  {
     var s := shifts[si];
 
     // Catch up line index 'li' to the current buffer match position 's'
     while li < |lines| && offsets[li] + |lines[li]| <= s
       invariant 0 <= li <= |lines|
-      invariant forall idx :: 0 <= idx < li ==> offsets[idx] + |lines[idx]| <= s
       decreases |lines| - li
     {
       li := li + 1;
