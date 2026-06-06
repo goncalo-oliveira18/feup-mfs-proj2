@@ -1,6 +1,6 @@
 DAFNY ?= $(HOME)/.vscode/extensions/dafny-lang.ide-vscode-3.5.4/out/resources/4.11.0/github/dafny/Dafny
 OPTS ?=
-DFY ?= $(firstword $(filter-out Io.dfy,$(wildcard *.dfy)))
+DFY ?= $(firstword $(filter-out Io.dfy Common.dfy,$(wildcard *.dfy)))
 STEM := $(basename $(notdir $(DFY)))
 NATIVE_CS ?= $(wildcard *Native.cs)
 OUTPUT_SUFFIXES := .exe .mdb -cs.dtr .cs .dll .deps.json .runtimeconfig.json .pdb .csproj
@@ -10,7 +10,7 @@ ALL_GENERATED = $(foreach stem,$(ALL_STEMS),$(stem) $(foreach suffix,$(OUTPUT_SU
 
 .PHONY: compile clean clean-all
 
-compile:
+compile: grep-kmp-utils.dfy
 	$(DAFNY) $(OPTS) $(DFY) $(NATIVE_CS)
 
 %: %.dfy

@@ -6,7 +6,11 @@
  */
 
 include "Io.dfy"
+include "grep-kmp-utils.dfy"
 
+// True when k is the length of a proper prefix of P[..q+1] that is also a suffix.
+// "Proper" means k < q+1, i.e. the prefix/suffix is strictly shorter than the
+// full substring, so k == 0 (empty) is always valid.
 predicate IsProperPrefixSuffix(P: seq<byte>, q: nat, k:nat)
 requires q <|P|
 {
@@ -16,6 +20,8 @@ requires q <|P|
   P[..k] == P[q + 1 - k .. q + 1]
 }
 
+// True when k is the longest such proper prefix-suffix for P[..q+1].
+// Used as the specification for what π[q] must equal.
 predicate IsMaxProperPrefixSuffix(P: seq<byte>, q: nat, k: nat)
   requires q < |P|
 {
@@ -160,17 +166,6 @@ ensures forall x :: 1 <= x < |pi| ==> pi[x] <= pi[x-1] + 1
   return pi_array[..];
 }
 
-// True when word appears in buffer starting exactly at pos
-ghost predicate MatchAt(word: seq<byte>, buffer: seq<byte>, pos: nat)
-{
-    pos + |word| <= |buffer| && word == buffer[pos .. pos + |word|]
-}
-
-ghost predicate IsOrdered(sequence: seq<nat>)
-{
-  forall i, j :: 0 <= i < j < |sequence| ==> sequence[i] < sequence[j] 
-}
-
 // Searches for all occurrences of pattern P in text T using the KMP algorithm.
 // Returns the starting positions of all matches in order (CLRS KMP-MATCHER).
 method KMPMatcher(T: seq<byte>, P: seq<byte>) returns (shifts: seq<nat>)
@@ -222,8 +217,213 @@ method KMPMatcher(T: seq<byte>, P: seq<byte>) returns (shifts: seq<nat>)
   return shifts;
 }
 
-method {:main} Main(ghost env:HostEnvironment?)
-  requires env != null && env.Valid() && env.ok.ok()
+// Returns the position of the first occurrence of word in buffer,
+// or -1 if no match exists. Used with the -p flag.
+method GrepKMP(word: seq<byte>, buffer: seq<byte>) returns (pos: int32)
+  requires ValidBufferSize(|buffer|)
+  ensures pos >= 0 ==> MatchAt(word, buffer, pos as nat)
+  // KMPMatcher still missing completeness (ensure that all matches are in shifts)
+  //ensures pos < 0 <==> !IsSubstring(word, buffer)
+  //ensures pos >= 0 ==> IsFirstOccurence(word, buffer, pos as nat)
 {
-  print "TODO!\n";  
+  if |word| == 0 {
+    return 0;
+  }
+  var shifts := KMPMatcher(buffer, word);
+  if |shifts| == 0 {
+    return -1;
+  }
+  return shifts[0] as int32;
+}
+
+// Splits buffer into lines and records the buffer offset at which each line begins.
+// This is the key pre-processing step that lets GrepLinesKMP map a KMP shift
+// position (an index into buffer) back to the containing line without rescanning every line
+method SplitIntoLinesWithOffsets(buffer: seq<byte>) returns (lines: seq<seq<byte>>, offsets: seq<nat>)
+  // MergeLines is the key correctness property: no bytes are lost or invented
+  ensures MergeLines(lines) == buffer
+  ensures |buffer| == 0 ==> lines == [] && offsets == []
+  ensures |lines| == |offsets|
+  // Each line is structurally valid
+  ensures forall i :: 0 <= i < |lines| ==> IsLineValid(lines[i], i == |lines| - 1)
+  ensures forall i :: 0 <= i < |lines| ==> |lines[i]| <= |buffer|
+  // Key property: each offset points to the start of that line in buffer
+  ensures forall i :: 0 <= i < |offsets| ==> offsets[i] + |lines[i]| <= |buffer|
+  ensures forall i :: 0 <= i < |offsets| ==> buffer[offsets[i]..offsets[i] + |lines[i]|] == lines[i]
+{
+  var i := 0;
+  lines := [];
+  offsets := [];
+  var line := [];
+  var line_start := 0;
+
+  while i < |buffer|
+    invariant 0 <= i <= |buffer|
+    invariant |lines| == |offsets|
+    // Reconstructs our exact file progress up to index i
+    invariant MergeLines(lines) + line == buffer[..i]
+    // Current line being built has no newline yet
+    invariant forall j :: 0 <= j < |line| ==> !IsNewLine(line[j])
+    invariant forall j :: 0 <= j <= |lines| - 1 ==> IsLineValid(lines[j], false)
+    invariant forall j :: 0 <= j < |lines| ==> |lines[j]| <= |buffer|
+    invariant line_start + |line| == i
+    invariant forall j :: 0 <= j < |offsets| ==> offsets[j] + |lines[j]| <= |buffer|
+    invariant forall j :: 0 <= j < |offsets| ==> buffer[offsets[j]..offsets[j] + |lines[j]|] == lines[j]
+  {
+    line := line + [buffer[i]];
+    if IsNewLine(buffer[i])
+    {
+      LemmaMergeLinesAppend(lines, line);
+      lines := lines + [line];
+      offsets := offsets + [line_start];
+      line_start := i + 1;
+      line := [];
+    }
+    i := i + 1;
+  }
+  // Handle last line which may not end with \n (EOF)
+  LemmaMergeLinesAppend(lines, line);
+  if |line| > 0 {
+    lines := lines + [line];
+    offsets := offsets + [line_start];
+  }
+}
+
+// Multi-line grep (Unix grep mode)
+// Finds matching lines by running KMP once on the text buffer and 
+// mapping the global shift positions back to line indices using precomputed offsets
+// Matches spanning across multiple lines are dynamically skipped
+method GrepLinesKMP(word: seq<byte>, buffer: seq<byte>, lines: seq<seq<byte>>, offsets: seq<nat>)returns (matching_lines: seq<seq<byte>>, ghost matching_indices: seq<nat>)
+  requires MergeLines(lines) == buffer
+  requires ValidBufferSize(|buffer|)
+  requires |lines| == |offsets|
+  requires forall i :: 0 <= i < |offsets| ==> offsets[i] + |lines[i]| <= |buffer|
+  requires forall i :: 0 <= i < |offsets| ==> buffer[offsets[i]..offsets[i] + |lines[i]|] == lines[i]
+  // Correctness: Every output line structurally contains the target pattern
+  ensures forall i :: 0 <= i < |matching_lines| ==> IsSubstring(word, matching_lines[i])
+  // Order preservation
+  ensures forall i, j :: 0 <= i < j < |matching_indices| ==> matching_indices[i] < matching_indices[j]
+  ensures |matching_lines| == |matching_indices|
+  ensures forall i :: 0 <= i < |matching_indices| ==> matching_indices[i] < |lines|
+  ensures forall i :: 0 <= i < |matching_lines| ==> matching_lines[i] == lines[matching_indices[i]]
+{
+  matching_lines := [];
+  matching_indices := [];
+  if |word| == 0 {
+    matching_lines := lines;
+    matching_indices := seq(|lines|, i requires 0 <= i < |lines| => i);
+    assert forall i :: 0 <= i < |lines| ==> MatchAt(word, lines[i], 0);
+    return;
+  }
+  var shifts := KMPMatcher(buffer, word);
+  assert IsOrdered(shifts);
+
+  var si := 0;
+  var li := 0;
+  var lastAdded: int := -1; // Tracker for deduplication of lines
+
+  while si < |shifts|
+    invariant 0 <= li <= |lines|
+    invariant |matching_lines| == |matching_indices|
+    invariant forall j :: 0 <= j < |matching_indices| ==> matching_indices[j] < |lines|
+    // Progress boundaries: Ensures li only advances forward
+    invariant |matching_indices| > 0 ==> matching_indices[|matching_indices| - 1] <= li
+    invariant forall j, k :: 0 <= j < k < |matching_indices| ==> matching_indices[j] < matching_indices[k]
+    // Deduplication link: Connects runtime 'lastAdded' to ghost 'matching_indices'
+    invariant lastAdded == -1 <==> |matching_indices| == 0
+    invariant lastAdded != -1 ==> matching_indices[|matching_indices| - 1] == lastAdded as nat
+    // Strong invariant: word is fully contained in each matched line
+    invariant forall j :: 0 <= j < |matching_lines| ==> IsSubstring(word, matching_lines[j])
+    invariant forall j :: 0 <= j < |matching_lines| ==> matching_lines[j] == lines[matching_indices[j]]
+    // Chronological safety: Skipped lines are confirmed to sit behind the active shift position
+    invariant si < |shifts| ==> forall idx :: 0 <= idx < li ==> offsets[idx] + |lines[idx]| <= shifts[si]
+    decreases |shifts| - si
+  { // Chronological safety: Skipped lines are confirmed to sit behind the active shift position
+    var s := shifts[si];
+
+    // Catch up line index 'li' to the current buffer match position 's'
+    while li < |lines| && offsets[li] + |lines[li]| <= s
+      invariant 0 <= li <= |lines|
+      invariant forall idx :: 0 <= idx < li ==> offsets[idx] + |lines[idx]| <= s
+      decreases |lines| - li
+    {
+      li := li + 1;
+    }
+    
+    // Only add if word fits entirely within line li (no cross-boundary matches)
+    if li < |lines| && offsets[li] <= s && s + |word| <= offsets[li] + |lines[li]| {
+      if lastAdded != li {
+        assert forall k :: 0 <= k < |word| ==> lines[li][s - offsets[li] + k] == word[k];
+        assert MatchAt(word, lines[li], s - offsets[li]);
+        matching_lines := matching_lines + [lines[li]];
+        matching_indices := matching_indices + [li];
+        lastAdded := li as int;
+      }
+    }
+    si := si + 1;
+  }
+}
+
+method {:main} Main(ghost env:HostEnvironment)
+  requires env.Valid() && env.ok.ok()
+  modifies env.ok
+  modifies env.files
+{
+  var num_args := HostConstants.NumCommandLineArgs(env);
+
+  if num_args < 3 {
+    print "Expected usage: grep.exe [-p] <word> <file>\n";
+    return;
+  }
+
+  // -p flag: print position of first match (YES/NO mode)
+  // default: print all matching lines (Unix grep mode)
+  var position_mode := false;
+  var word_arg_idx  : uint64 := 1;
+  var file_arg_idx  : uint64 := 2;
+
+  var first_arg := HostConstants.GetCommandLineArg(1, env);
+  if first_arg[..] == ['-', 'p'] {
+    if num_args < 4 {
+      print "Expected usage: grep.exe -p <word> <file>\n";
+      return;
+    }
+    position_mode := true;
+    word_arg_idx  := 2;
+    file_arg_idx  := 3;
+  }
+
+  var search_word := HostConstants.GetCommandLineArg(word_arg_idx, env);
+  var filename    := HostConstants.GetCommandLineArg(file_arg_idx, env);
+
+  if !ValidSearchWord(search_word[..])
+  {
+    print "Invalid search word: " + search_word[..] + "\n";
+    return;
+  }
+
+  var word_bytes := CharSeqToByteSeq(search_word[..]);
+  LemmaCharByteRoundtrip(search_word[..]); // sanity check: conversion is lossless
+  
+  var ok, buffer := ReadFileIntoBuffer(filename, env);
+  if ! ok{
+    return;
+  }
+
+  if position_mode{
+    var found_position := GrepKMP(word_bytes, buffer);
+    if found_position  >= 0{
+      print "YES: ", found_position, "\n";
+    }
+    else{
+      print "NO\n";
+    }
+  }
+  else{
+    var lines, offsets := SplitIntoLinesWithOffsets(buffer);
+    // matching_indices is ghost (discarded at runtime, used only for verification)
+    var matching_lines, _ := GrepLinesKMP(word_bytes, buffer, lines, offsets);
+    PrintMatchingLines(matching_lines);
+  }
+
 }
