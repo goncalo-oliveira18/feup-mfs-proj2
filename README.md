@@ -53,3 +53,29 @@ lines, collecting those where `LineContainsWord` returns true.
 `GrepLines` uses a ghost sequence `matching_indices` to formally specify order
 preservation. Line content alone cannot distinguish duplicate lines, so indices
 are necessary to prove the result preserves the original ordering of the input.
+
+### Grep KMP
+#### Algorithm
+The Knuth-Morris-Pratt algorithm avoids redundant comparisons by precomputing a prefix function π for the pattern. When a mismatch occurs at position q in the pattern, instead of restarting from scratch, the algorithm jumps to π[q-1], the length of the longest proper prefix of the pattern that is also a suffix of the matched portion. This guarantees each character of the text is examined at most twice, giving O(n + m) time complexity versus the naive O(n x m).
+
+The implementation follows CLRS Chapter 32 closely. `ComputePrefixFunction` computes π using two CLRS lemmas proved explicitly: Lemma 32.5 (the prefix-function iteration lemma, used to justify the fallback chain) and Lemma 32.6 (dropping the last character, used to prove maximality via Corollary 32.7). `KMPMatcher` then uses π to search the text, returning all match positions.
+
+#### Design Decision: KMPMatcher Returns All Matches
+Unlike the naive `Grep` which returns only the first occurrence, `KMPMatcher` returns all match positions as a `seq<nat>`. This matches the CLRS presentation and makes the line-mode implementation more efficient: a single call to `KMPMatcher` on the full buffer suffices for all lines, rather than one call per line.
+
+#### Position Mode (-p flag)
+`GrepKMP` wraps `KMPMatcher` and returns only the first shift, matching the naive `Grep` interface.
+
+#### Unix Line Mode (default): Single-Pass Architecture
+The key architectural difference from the naive version is that the buffer is split into lines with offsets (`SplitIntoLinesWithOffsets`) rather than just lines. Each offset records the byte position in the buffer where that line begins. This allows `GrepLinesKMP` to run `KMPMatcher` once on the full buffer and then map each shift position back to its containing line in a single coordinated pass, without rescanning any line.
+
+The naive version runs one full call to `LineContainsWord` (which itself runs `Grep`) per line. The KMP version runs `KMPMatcher` once in O(n + m) and then does a single O(|shifts| + |lines|) pass to assign shifts to lines.
+
+#### Design Decision: Skipping Cross-Boundary Matches
+"A match at buffer position s spanning lines li and li+1 (i.e. `s + |word| > offsets[li] + |lines[li]|`) is intentionally skipped. This design choice allows the strong `IsSubstring` postcondition to be maintained: every returned line is formally verified to fully contain the word. Supporting cross-boundary matches would require a weaker specification where the word merely starts in the returned line, complicating both the postcondition and the loop invariants without meaningful gain for the common use case where search patterns do not contain newlines.
+
+#### Design Decision: lastAdded for Deduplication
+When a word appears multiple times in the same line, `KMPMatcher` produces multiple shifts that all map to the same line index. To avoid duplicate output lines, a plain runtime variable `lastAdded: int` (initialised to -1) tracks the last line index appended. This avoids querying the ghost sequence `matching_indices` in a runtime conditional, which Dafny would reject. The connection between `lastAdded` and `matching_indices` is maintained as a loop invariant for verification purposes.
+
+#### Verification of GrepLinesKMP
+As in the naive version, `matching_indices` is a ghost sequence used to formally specify order preservation and index correctness. The `IsOrdered` predicate (also used for `shifts` and `offsets`) keeps these invariants concise. Offsets monotonicity (`IsOrdered(offsets)`) is proved in `SplitIntoLinesWithOffsets` and passed as a precondition to `GrepLinesKMP`, simplifying the inner loop reasoning.
