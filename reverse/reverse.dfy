@@ -115,6 +115,9 @@ method SplitIntoLines(buffer: seq<byte>) returns (lines: seq<seq<byte>>)
   // Each line is structurally valid
   ensures forall i :: 0 <= i <= |lines| - 1 ==> IsLineValid(lines[i], i == |lines| - 1)
   ensures forall i :: 0 <= i <= |lines| - 1 ==> |lines[i]| <= |buffer|
+
+  // The total length of the merged lines must also satisfy the buffer size requirement, since it's the same as the original buffer
+  //Useful for the other methods that rely on the merged lines to have the same length as the original buffer, so they can also satisfy the buffer size requirements
   ensures ValidBufferSize(|MergeLines(lines)|)
 {
   var i := 0;
@@ -149,8 +152,8 @@ method SplitIntoLines(buffer: seq<byte>) returns (lines: seq<seq<byte>>)
   }
 }
 
-// Reverses the order of the lines
-function reverseLines(lines: seq<seq<byte>>): seq<seq<byte>>
+// Reverses the order of the lines. Is only used to help with the verification
+ghost function reverseLines(lines: seq<seq<byte>>): seq<seq<byte>>
 {
   if |lines| == 0 then [] else reverseLines(lines[1..]) + [lines[0]]
 }
@@ -180,7 +183,9 @@ method ReverseLines(lines: seq<seq<byte>>) returns (reverse_lines: seq<seq<byte>
   ensures forall i :: 0 <= i <= |reverse_lines| - 1 ==> IsLineValid(reverse_lines[i], i == 0)
   //each line must have a valid buffer size
   ensures forall i :: 0 <= i <= |reverse_lines| -1 ==> ValidBufferSize(|reverse_lines[i]|)
+  //The reverse must have the same number of lines as the original. No new line must be added
   ensures |lines| == |reverse_lines|
+  //The merged reverse must have the same length as the merged original. No byte must be lost or invented
   ensures |MergeLines(lines)| == |MergeLines(reverse_lines)|
   //The reverse must be also a valid buffer size (since it's the same length as the original)
   ensures ValidBufferSize(|MergeLines(reverse_lines)|)
@@ -206,7 +211,6 @@ method ReverseLines(lines: seq<seq<byte>>) returns (reverse_lines: seq<seq<byte>
 
   {
     
-    LemmaMergeLinesAppend(reverse_lines, lines[i]);
     line := lines[i];
     reverse_lines := reverse_lines + [line];
     i := i - 1;
@@ -214,6 +218,7 @@ method ReverseLines(lines: seq<seq<byte>>) returns (reverse_lines: seq<seq<byte>
 
   //Help the verifier understand the final state after the loop
   //The line must have the same lenght as the reverse after merged
+  //Helps to validate the last postcondition
   LemmaReverseSameLengthMerged(lines);
   assert |reverse_lines| == |lines|;
 
@@ -221,7 +226,9 @@ method ReverseLines(lines: seq<seq<byte>>) returns (reverse_lines: seq<seq<byte>
 
 method BufferToArray(buffer: seq<byte>) returns (array_buffer: array<byte>)
   requires ValidBufferSize(|buffer|)
+  // The array buffer must have the same contents as the original buffer
   ensures array_buffer[..] == buffer
+  // The length of the array buffer must be the same as the original buffer
   ensures array_buffer.Length as int == |buffer|
 {
   var len := |buffer|;
@@ -229,7 +236,7 @@ method BufferToArray(buffer: seq<byte>) returns (array_buffer: array<byte>)
   array_buffer := new byte[len];
 
   //The buffer is empty, so just return the empty array
-  if(len == 0 && array_buffer.Length == 0 && buffer == [] && array_buffer[..] == buffer){
+  if(len == 0){
     return array_buffer;
   }
 
@@ -284,7 +291,10 @@ lemma MergeLinesStep(lines: seq<seq<byte>>, i: int)
 method MergeLinesToBuffer(lines: seq<seq<byte>>) returns (buffer: seq<byte>)
   requires ValidBufferSize(|MergeLines(lines)|)
   requires forall l :: l in lines ==> ValidBufferSize(|l|)
+
+  //The merged lines must have the same contents as output the buffer
   ensures buffer == MergeLines(lines)
+  //The buffer must have a valid buffer size (same as the merged lines)
   ensures ValidBufferSize(|buffer|)
 {
   buffer := [];

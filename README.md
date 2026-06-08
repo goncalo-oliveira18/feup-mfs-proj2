@@ -9,6 +9,38 @@
 ## Accomplished Work
 Describe the work you have accomplished so far, and any work you have left to do. Describe also any extras you have implemented beyond the requirements.
 
+### Reverse
+
+#### Algorithm
+
+The reverse algorithm begins by splitting the file contents into individual lines using the `SplitIntoLines` method. Once the input is decomposed into a sequence of lines, the algorithm traverses this sequence from the last element to the first, constructing a new sequence in reversed order through the `ReverseLines` method. After the reversal, the lines are merged back into a contiguous byte buffer using the `MergeLinesToBuffer` method, followed by a conversion to an array via `BufferToArray`. Finally, the resulting buffer is written to the output file.
+
+The overall time complexity is O(n), where n is the size of the input buffer.
+
+**Importantly, the algorithm preserves the exact number of bytes from the original file.  
+If the final line of the input does not end with an EOF or EOL byte, the algorithm intentionally does not insert one. This ensures that the reversed output contains exactly the same number of bytes as the original buffer.**
+
+#### Verification of ReverseLines
+
+In the end, we must guarantee four properties:
+
+1. the sequence of lines is correctly reversed,
+
+2. each line individually has a valid buffer size,
+
+3. each line satisfies the predicate `IsLineValid`, that verifies that a line has a correct format, and
+
+4. the merged buffer obtained from the reversed lines still has a valid buffer size.
+
+To establish that the output truly corresponds to the reversal of the input, we rely on the ghost function `reverseLines`, which provides a mathematical specification of what it means to reverse a sequence of lines. This function is never executed at runtime; it is only used to help the verifier relate the implementation to the intended behavior.
+
+The lemma `LemmaReverseSameLengthMerged` plays a crucial role in the proof. It states that merging the original lines and merging the reversed lines produce buffers of equal length. This property is essential because `ValidBufferSize` depends on the size of the merged buffer. Once we know that reversing the lines does not change the total number of bytes, we can conclude that the merged reversed lines also satisfy `ValidBufferSize`, since the original merged buffer was already known to be valid. This lemma allows the verifier to conclude that no bytes are lost or added during the reversal.
+
+#### Verification MergeLinesToBuffer
+
+For the merging step, we rely on both a ghost function and a supporting lemma to make the verification succeed. The ghost function `MergeLines` provides the mathematical specification of how all lines should be concatenated into a single buffer, allowing the verifier to check that the final result truly corresponds to the merged contents of the input. However, Dafny cannot directly infer that appending one more line to the current buffer is equivalent to merging one additional line in the specification. This is where the lemma `MergeLinesStep` becomes essential: it establishes the algebraic property that `MergeLines(lines[..i]) + lines[i]` is equal to `MergeLines(lines[..i+1])`. With this lemma, the verifier can understand that each time the loop performs `buffer := buffer + lines[i]`, the invariant `buffer == MergeLines(lines[..i])` is preserved and naturally evolves into `buffer == MergeLines(lines[..i+1])`. As a result, the verifier can conclude at the end of the loop that the buffer contains exactly the merged contents of all lines, with no bytes lost or added.
+
+
 ### Grep Naive
 
 #### Algorithm
