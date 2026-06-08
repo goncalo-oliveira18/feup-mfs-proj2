@@ -1,4 +1,9 @@
-DAFNY ?= $(HOME)/.vscode/extensions/dafny-lang.ide-vscode-3.5.4/out/resources/4.11.0/github/dafny/Dafny
+ifeq ($(OS),Windows_NT)
+    DAFNY := C:/Users/lucas/.vscode/extensions/dafny-lang.ide-vscode-3.5.4/out/resources/4.11.0/github/dafny/Dafny.exe
+else
+    DAFNY := $(HOME)/.vscode/extensions/dafny-lang.ide-vscode-3.5.4/out/resources/4.11.0/github/dafny/Dafny
+endif
+
 OPTS ?=
 DFY ?= $(firstword $(filter-out Io.dfy,$(wildcard *.dfy)))
 STEM := $(basename $(notdir $(DFY)))

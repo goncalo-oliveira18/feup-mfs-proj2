@@ -1,0 +1,8 @@
+/obj
+*.exe
+*.dll
+*.pdb
+*.json
+*.dtr
+*.cs
+*.csproj
