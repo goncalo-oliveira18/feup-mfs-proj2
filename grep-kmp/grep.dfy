@@ -329,7 +329,7 @@ method KMPMatcher(T: seq<byte>, P: seq<byte>) returns (shifts: seq<nat>)
 method GrepKMP(word: seq<byte>, buffer: seq<byte>) returns (pos: int32)
   requires ValidBufferSize(|buffer|)
   ensures pos >= 0 <==> IsSubstring(word, buffer)
-  ensures pos >= 0 ==> IsFirstOccurence(word, buffer, pos as nat)
+  ensures pos >= 0 ==> IsFirstOccurrence(word, buffer, pos as nat)
 {
   if |word| == 0 {
     // The empty word matches at position 0 of any buffer.
