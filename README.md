@@ -2,11 +2,17 @@
 
 ## Group Elements
 
-- up202207540 Lucas Faria
-- up202208345 Pedro Gonçalo Oliveira
-- up202207301 Vítor Pires
+| Group Member | Student Number |
+| --- | --- |
+| Lucas Nelson Pinheiro Faria | 202207540 |
+| Pedro Gonçalo Mendes Alves de Oliveira | 202208345 |
+| Vítor Manuel Pereira Pires | 202207301 |
 
 ## Table of Contents
+
+
+## Introduction
+
 
 ## Accomplished Work
 Describe the work you have accomplished so far, and any work you have left to do. Describe also any extras you have implemented beyond the requirements.
@@ -69,6 +75,11 @@ The buffer is split into lines by `SplitIntoLines`. Each line includes its termi
 #### Algorithm
 The Knuth-Morris-Pratt algorithm avoids redundant comparisons by precomputing a prefix function π for the pattern. When a mismatch occurs at position q in the pattern, instead of restarting from scratch, the algorithm jumps to π[q-1], the length of the longest proper prefix of the pattern that is also a suffix of the matched portion. This guarantees each character of the text is examined at most twice, giving O(n + m) time complexity versus the naive O(n x m).
 
+<div align="center">
+    <img src="assets/kmp.svg" width="800">
+    <p><b>Figure 1:</b> KMP algorithm. </p>
+</div>
+
 The implementation follows CLRS Chapter 32 closely. `ComputePrefixFunction` computes π using two CLRS lemmas proved explicitly: Lemma 32.5 (the prefix-function iteration lemma, used to justify the fallback chain) and Lemma 32.6 (dropping the last character, used to prove maximality via Corollary 32.7). `KMPMatcher` then uses π to search the text, returning all match positions.
 
 #### Design Decision: KMPMatcher Returns All Matches
@@ -93,3 +104,6 @@ As in the naive version, `matching_indices` is a ghost sequence used to formally
 
 ## References
 
+[1] Thomas H Cormen, Charles E Leiserson, Ronald L Rivest, and Clifford Stein. _Introduction to algorithms_. MIT press, 2009.
+
+[2] Donald E Knuth, James H Morris, Jr, and Vaughan R Pratt. "Fast pattern matching in strings". _SIAM journal on computing_, 6(2):323–350, 1977.
