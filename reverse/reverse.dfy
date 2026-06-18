@@ -5,6 +5,14 @@
 
 include "Io.dfy"
 
+
+
+/*=========================== UTIL PREDICATES ========================= */
+
+
+
+//Verifies that the buffer size is valid. 
+//This is important to ensure that we don't exceed the maximum buffer size allowed by the system.
 ghost predicate ValidBufferSize(len: int)
 {
   0 <= len < 0x80000000
@@ -22,12 +30,29 @@ ghost predicate IsLineValid(line: seq<byte>, isLastLine: bool)
   (!isLastLine ==> IsNewLine(line[|line| - 1]))
 }
 
+
+
+/*=========================== UTIL FUNCTIONS ========================= */
+
+
 // Concatenates all lines back into a flat byte sequence
 // Used as the correctness spec for SplitIntoLines: MergeLines(lines) == buffer
 ghost function MergeLines(lines: seq<seq<byte>>): seq<byte>  
 {
   if |lines| == 0 then [] else lines[0] + MergeLines(lines[1..])
 }
+
+// Reverses the order of the lines. Is only used to help with the verification
+ghost function reverseLines(lines: seq<seq<byte>>): seq<seq<byte>>
+{
+  if |lines| == 0 then [] else reverseLines(lines[1..]) + [lines[0]]
+}
+
+
+
+/*========================= UTIL LEMMAS ============================*/
+
+
 
 // Required by SplitIntoLines to prove MergeLines(lines) == buffer when appending one line at a time in the loop 
 // (Necessary because MergeLines evaluates recursively from left-to-right (head), while the loop accumulates lines by appending to the right (tail)
@@ -59,52 +84,75 @@ ensures MergeLines(lines + [line]) == MergeLines(lines) + line
   }
 }
 
-
-
-method ReadFileIntoBuffer(filename: array<char>, ghost env:HostEnvironment) returns (ok: bool, buffer: seq<byte>)
-  requires env.Valid() && env.ok.ok()
-  modifies env.ok
-  modifies env.files
-  ensures ValidBufferSize(|buffer|)
-  ensures ok  ==> env.ok.ok()
-  // On failure, buffer is empty
-  ensures !ok ==> buffer == []
+// Makes sure that the lenght of the merged lines is the same before and after reversing
+//This is important for the correctness of the reverse, since we need to know that the reversed lines also satisfy the buffer size requirements
+lemma {:induction lines} LemmaReverseSameLengthMerged(lines: seq<seq<byte>>)
+  ensures |MergeLines(lines)| == |MergeLines(reverseLines(lines))|
 {
-  ok := true;
-  buffer := [];
-
-  var file_exists := FileStream.FileExists(filename, env);
-  if(!file_exists){
-    print "File not found: " + filename[..] + "\n";
-    ok := false;
-    return;
+  if |lines| == 0 {
+  } else {
+    //induction hypothesis
+    calc {
+      |MergeLines(lines)|;
+      ==
+      |lines[0]| + |MergeLines(lines[1..])|;
+      == {LemmaReverseSameLengthMerged(lines[1..]);}
+      |lines[0]| + |MergeLines(reverseLines(lines[1..]))|; //by the induction hypothesis
+      == {LemmaMergeLinesAppend(reverseLines(lines[1..]), lines[0]); }
+      |MergeLines(reverseLines(lines[1..]) + [lines[0]])|; //by LemmaMergeLinesAppend
+      == 
+      |MergeLines(reverseLines(lines))|; //by the definition of reverseLines
+    }
   }
-
-  var file_length_ok, target_file_len := FileStream.FileLength(filename, env);
-  if(!file_length_ok){
-    print "Couldn't get file length: " + filename[..] + "\n";
-    ok := false;
-    return;
-  }
-
-  var open_ok, filestream := FileStream.Open(filename, env);
-  if(!open_ok){
-    print "Failed to open file: " + filename[..] + "\n";
-    ok := false;
-    return;
-  }
-
-  var array_buffer := new byte[target_file_len];
-  var read_ok := filestream.Read(0, array_buffer, 0, target_file_len);
-  if(!read_ok){
-    print "Failed to read file: " + filename[..] + "\n";
-    ok := false;
-    return;
-  }
-
-  buffer := array_buffer[..];
 }
 
+// This lemma is used to help the verifier understand the relationship between the MergeLines of the first i lines and the MergeLines of the first i+1 lines
+// It shows that appending the next line to the MergeLines of the first i lines gives us the MergeLines of the first i+1 lines, which is crucial for the correctness of the loop in MergeLinesToBuffer
+lemma  MergeLinesStep(lines: seq<seq<byte>>, i: int)
+  requires 0 <= i < |lines|
+  ensures MergeLines(lines[..i]) + lines[i] == MergeLines(lines[..i+1])
+{
+  if i == 0 {
+    calc {
+      MergeLines(lines[..0]) + lines[0];
+      ==
+      [] + lines[0];
+      ==
+      lines[0];
+      ==
+      MergeLines(lines[..1]);
+    }
+  } else {
+    // Induction hypothesis
+    calc {
+      MergeLines(lines[..i]) + lines[i];
+
+      ==
+
+      (lines[0] + MergeLines(lines[1..i])) + lines[i];
+
+      ==
+
+      lines[0] + (MergeLines(lines[1..i]) + lines[i]);
+
+      == {assert (lines[1..])[..i] == lines[1..i+1]; 
+          assert (lines[1..])[..(i-1)] == lines[1..i]; 
+          MergeLinesStep(lines[1..], i - 1);}
+
+      lines[0] + MergeLines(lines[1..i+1]);
+
+      == {LemmaMergeLinesAppend(lines[1..i+1], lines[0]);} 
+
+      //lines[0] + MergeLines(lines[1..i+1]) == MergeLines([lines[0]] + lines[1..i+1]) == MergeLines(lines[..i+1])
+
+      MergeLines(lines[..i+1]);
+    }
+  }
+}
+
+
+
+/*=========================== MAIN METHODS FOR THE ALGORITHM =========================*/
 
 
 method SplitIntoLines(buffer: seq<byte>) returns (lines: seq<seq<byte>>)
@@ -131,8 +179,12 @@ method SplitIntoLines(buffer: seq<byte>) returns (lines: seq<seq<byte>>)
 
     // Current line being built has no newline yet
     invariant forall j :: 0 <= j < |line| ==> !IsNewLine(line[j])
+    //The lines built are valid
     invariant forall j :: 0 <= j <= |lines| - 1 ==> IsLineValid(lines[j], false)
+    //The lines built so far are smaller than the original buffer, so they can never exceed the buffer size requirement
     invariant forall k :: 0 <= k < |lines| ==> |lines[k]| <= |buffer|
+
+    //The merged lines so far plus the current line being built must also satisfy the buffer size requirement
     invariant ValidBufferSize(|MergeLines(lines)|)
   {
     line := line + [buffer[i]];
@@ -149,25 +201,6 @@ method SplitIntoLines(buffer: seq<byte>) returns (lines: seq<seq<byte>>)
   LemmaMergeLinesAppend(lines, line);
   if |line| > 0 {
     lines := lines + [line];
-  }
-}
-
-// Reverses the order of the lines. Is only used to help with the verification
-ghost function reverseLines(lines: seq<seq<byte>>): seq<seq<byte>>
-{
-  if |lines| == 0 then [] else reverseLines(lines[1..]) + [lines[0]]
-}
-
-
-// Makes sure that the lenght of the merged lines is the same before and after reversing
-//This is important for the correctness of the reverse, since we need to know that the reversed lines also satisfy the buffer size requirements
-lemma LemmaReverseSameLengthMerged(lines: seq<seq<byte>>)
-  ensures |MergeLines(lines)| == |MergeLines(reverseLines(lines))|
-{
-  if |lines| == 0 {
-  } else {
-    LemmaReverseSameLengthMerged(lines[1..]);
-    LemmaMergeLinesAppend(reverseLines(lines[1..]), lines[0]);
   }
 }
 
@@ -224,6 +257,12 @@ method ReverseLines(lines: seq<seq<byte>>) returns (reverse_lines: seq<seq<byte>
 
 }
 
+
+
+/* =========================== METHODS FOR BUFFER MANIPULATION (used for the write operation) ========================= */
+
+
+
 method BufferToArray(buffer: seq<byte>) returns (array_buffer: array<byte>)
   requires ValidBufferSize(|buffer|)
   // The array buffer must have the same contents as the original buffer
@@ -247,45 +286,6 @@ method BufferToArray(buffer: seq<byte>) returns (array_buffer: array<byte>)
     array_buffer[i] := buffer[i];
   }
 }
-
-lemma MergeLinesStep(lines: seq<seq<byte>>, i: int)
-  requires 0 <= i < |lines|
-  ensures MergeLines(lines[..i]) + lines[i] == MergeLines(lines[..i+1])
-{
-  if i == 0 {
-    calc {
-      MergeLines(lines[..0]) + lines[0];
-      ==
-      [] + lines[0];
-      ==
-      lines[0];
-      ==
-      MergeLines(lines[..1]);
-    }
-  } else {
-    // Induction hypothesis on the tail
-    MergeLinesStep(lines[1..], i - 1);
-
-    //helpers for the calc steps below
-    assert (lines[1..])[..(i-1)] == lines[1..i];
-    assert (lines[1..])[..i] == lines[1..i+1];
-
-    calc {
-      MergeLines(lines[..i]) + lines[i];
-      ==
-      (lines[0] + MergeLines(lines[1..i])) + lines[i];
-      ==
-      lines[0] + (MergeLines(lines[1..i]) + lines[i]);
-        
-      ==
-      lines[0] + MergeLines(lines[1..i+1]);
-        
-      ==
-      MergeLines(lines[..i+1]);
-    }
-  }
-}
-
 
 
 method MergeLinesToBuffer(lines: seq<seq<byte>>) returns (buffer: seq<byte>)
@@ -318,21 +318,40 @@ method MergeLinesToBuffer(lines: seq<seq<byte>>) returns (buffer: seq<byte>)
 }
 
 
-method WriteLinesToFile(lines: seq<seq<byte>>, filename: array<char>, ghost env: HostEnvironment) returns (ok: bool)
-  requires ValidBufferSize(|MergeLines(lines)|)
-  requires forall l :: l in lines ==> ValidBufferSize(|l|)
+
+/*=========================== METHODS FOR IO =========================*/
+
+
+//Reads a file into a buffer. Returns false if the file doesn't exist or if there was an error reading the file, true otherwise. On failure, the buffer is empty.
+method ReadFileIntoBuffer(filename: array<char>, ghost env:HostEnvironment) returns (ok: bool, buffer: seq<byte>)
   requires env.Valid() && env.ok.ok()
   modifies env.ok
   modifies env.files
-  ensures ok ==> env.ok.ok()
+  ensures ValidBufferSize(|buffer|)
+  ensures ok  ==> env.ok.ok()
+  // On failure, buffer is empty
+  ensures !ok ==> buffer == []
 {
   ok := true;
+  buffer := [];
 
-  if |lines| == 0 {
-    print "No lines to write\n";
+  // Check if the file exists before trying to read it
+  var file_exists := FileStream.FileExists(filename, env);
+  if(!file_exists){
+    print "File not found: " + filename[..] + "\n";
+    ok := false;
     return;
   }
 
+  // Get the file length to know how much to read
+  var file_length_ok, target_file_len := FileStream.FileLength(filename, env);
+  if(!file_length_ok){
+    print "Couldn't get file length: " + filename[..] + "\n";
+    ok := false;
+    return;
+  }
+
+  // Open the file for reading
   var open_ok, filestream := FileStream.Open(filename, env);
   if(!open_ok){
     print "Failed to open file: " + filename[..] + "\n";
@@ -340,11 +359,51 @@ method WriteLinesToFile(lines: seq<seq<byte>>, filename: array<char>, ghost env:
     return;
   }
 
+  // Read the file contents into an array buffer, which is then converted into a sequence buffer
+  var array_buffer := new byte[target_file_len];
+  var read_ok := filestream.Read(0, array_buffer, 0, target_file_len);
+  if(!read_ok){
+    print "Failed to read file: " + filename[..] + "\n";
+    ok := false;
+    return;
+  }
+
+  buffer := array_buffer[..];
+}
+
+
+//Writes a sequence of lines to a file. Returns false if there was an error writing to the file, true otherwise. On failure, the file is not modified.
+method WriteLinesToFile(lines: seq<seq<byte>>, filename: array<char>, ghost env: HostEnvironment) returns (ok: bool)
+  requires ValidBufferSize(|MergeLines(lines)|) //the content to write must satisfy the buffer size requirement
+  requires forall l :: l in lines ==> ValidBufferSize(|l|) //each line must satisfy the buffer size requirement
+  requires env.Valid() && env.ok.ok()
+  modifies env.ok
+  modifies env.files
+  ensures ok ==> env.ok.ok()
+{
+  ok := true;
+
+  // If there are no lines to write, we can just return without modifying the file
+  if |lines| == 0 {
+    print "No lines to write\n";
+    return;
+  }
+
+  //Opens the file for writing
+  var open_ok, filestream := FileStream.Open(filename, env);
+  if(!open_ok){
+    print "Failed to open file: " + filename[..] + "\n";
+    ok := false;
+    return;
+  }
+
+  //Merge the lines into a single buffer and convert it to an array for writing
   var buffer := MergeLinesToBuffer(lines);
   var buffer_array := BufferToArray(buffer);
 
   var file_length := buffer_array.Length as int32;
   
+  //Write the buffer to the file
   var write_ok := filestream.Write(0, buffer_array, 0, file_length);
   if(!write_ok){
     print "Failed to write to file: " + filename[..] + "\n";
@@ -352,6 +411,7 @@ method WriteLinesToFile(lines: seq<seq<byte>>, filename: array<char>, ghost env:
     return;
   }
 
+  //Close the file after writing
   var close_ok := filestream.Close();
   if(!close_ok){
     print "Failed to close file: " + filename[..] + "\n";
@@ -362,6 +422,8 @@ method WriteLinesToFile(lines: seq<seq<byte>>, filename: array<char>, ghost env:
   return ;
 }
 
+
+/*=========================== MAIN METHOD =========================*/
 
 
 method {:main} Main(ghost env: HostEnvironment?)
