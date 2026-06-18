@@ -33,7 +33,7 @@ ghost predicate IsSubstring(word: seq<byte>, buffer: seq<byte>)
 
 
 // Strongest correctness property for Grep: pos is a match and no earlier match exists
-ghost predicate IsFirstOccurence(word: seq<byte>, buffer: seq<byte>, pos: nat)
+ghost predicate IsFirstOccurrence(word: seq<byte>, buffer: seq<byte>, pos: nat)
 {
   MatchAt(word, buffer, pos) && 
   forall i :: 0 <= i < pos ==> !MatchAt(word, buffer, i)
@@ -45,10 +45,10 @@ method Grep(word: seq<byte>, buffer: seq<byte>) returns (pos: int32)
   // pos < 0 iff no match exists anywhere in buffer
   ensures pos < 0 <==> !IsSubstring(word, buffer)
   ensures pos >= 0 ==> 0 <= pos as int <= |buffer| - |word|
-  // Convenience: directly stated though implied by IsFirstOccurence
+  // Convenience: directly stated though implied by IsFirstOccurrence
   ensures pos >= 0 ==> MatchAt(word, buffer, pos as nat)
   // Strongest postcondition: guarantees no earlier match was skipped
-  ensures pos >= 0 ==> IsFirstOccurence(word, buffer, pos as nat)
+  ensures pos >= 0 ==> IsFirstOccurrence(word, buffer, pos as nat)
 {
   var i := 0;
   var file_len := |buffer|;
