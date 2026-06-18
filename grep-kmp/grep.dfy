@@ -174,8 +174,12 @@ lemma LemmaFirstIsMin(s: seq<nat>, x: nat)
   ensures |s| > 0 && s[0] <= x
 {
   var j :| 0 <= j < |s| && s[j] == x;
-  if j > 0 {
-    assert s[0] < s[j];
+  calc <= {
+    s[0];
+    {  if j > 0 { assert s[0] < s[j]; } } // IsOrdered: earlier entries are strictly smaller
+    s[j];
+    ==
+    x;
   }
 }
 
@@ -194,14 +198,36 @@ lemma LemmaFallback(P: seq<byte>, T: seq<byte>, pi: seq<nat>, L: nat, e: nat)
   ensures forall k :: pi[L - 1] < k < L ==> P[..k] != T[e - k .. e]
 {
   var b := pi[L - 1];
-  // The length-b suffix of P[..L] == T[e-L..e] coincides on both sides.
-  assert T[e - b .. e] == T[e - L .. e][L - b .. L];
+
+  // b is a border of P[..L], so the prefix P[..b] equals the suffix P[L-b..L];
+  // that suffix lives inside P[..L] == T[e-L..e], hence equals T[e-b..e].
   if L >= 2 { assert IsProperPrefixSuffix(P, L - 1, b); } // b is a border of P[..L]
+  calc {
+    P[..b];
+    ==  // b is a border of P[..L]
+    P[..L][L - b .. L];
+    ==  // P[..L] == T[e - L .. e]
+    T[e - L .. e][L - b .. L];
+    ==
+    T[e - b .. e];
+  }
+
   forall k | b < k < L
     ensures P[..k] != T[e - k .. e]
   {
     if P[..k] == T[e - k .. e] {
-      assert T[e - k .. e] == T[e - L .. e][L - k .. L];
+      // k would be a border of P[..L] strictly longer than pi[L-1] = b.
+      calc {
+        P[..k];
+        ==
+        T[e - k .. e];
+        ==  // P[..L] == T[e - L .. e]
+        T[e - L .. e][L - k .. L];
+        ==
+        P[..L][L - k .. L];
+        ==
+        P[L - k .. L];
+      }
       assert IsProperPrefixSuffix(P, L - 1, k); // contradicts maximality of pi[L-1]
     }
   }
