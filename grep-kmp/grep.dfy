@@ -302,10 +302,10 @@ method KMPMatcher(T: seq<byte>, P: seq<byte>) returns (shifts: seq<nat>)
 
     // A full match can only newly end at i+1 (start i+1-m), and exactly when q reached m.
     ghost var qFull := q;
-    ghost var newMatch := m <= i + 1 && MatchAt(P, T, i + 1 - m);
 
     // Record the shift and reset via π (CLRS lines 10-12); LemmaFallback re-establishes maximality.
     if q == m {
+      assert MatchAt(P, T, i - m + 1);
       shifts := shifts + [i - m + 1];
       LemmaFallback(P, T, pi, m, i + 1);
       q := pi[m - 1];
@@ -328,8 +328,7 @@ method KMPMatcher(T: seq<byte>, P: seq<byte>) returns (shifts: seq<nat>)
 // or -1 if no match exists. Used with the -p flag.
 method GrepKMP(word: seq<byte>, buffer: seq<byte>) returns (pos: int32)
   requires ValidBufferSize(|buffer|)
-  ensures pos >= 0 ==> MatchAt(word, buffer, pos as nat)
-  ensures pos < 0 <==> !IsSubstring(word, buffer)
+  ensures pos >= 0 <==> IsSubstring(word, buffer)
   ensures pos >= 0 ==> IsFirstOccurence(word, buffer, pos as nat)
 {
   if |word| == 0 {
@@ -485,6 +484,7 @@ method GrepLinesKMP(word: seq<byte>, buffer: seq<byte>, lines: seq<seq<byte>>, o
     // Only add if word fits entirely within line li (no cross-boundary matches)
     if li < |lines| && offsets[li] <= s && s + |word| <= offsets[li] + |lines[li]| {
       if lastAdded != li {
+        assert buffer[offsets[li] .. offsets[li] + |lines[li]|] == lines[li];
         assert forall k :: 0 <= k < |word| ==> lines[li][s - offsets[li] + k] == word[k];
         assert MatchAt(word, lines[li], s - offsets[li]);
         matching_lines := matching_lines + [lines[li]];
@@ -538,7 +538,7 @@ method {:main} Main(ghost env:HostEnvironment)
   LemmaCharByteRoundtrip(search_word[..]); // sanity check: conversion is lossless
   
   var ok, buffer := ReadFileIntoBuffer(filename, env);
-  if ! ok{
+  if !ok{
     return;
   }
 

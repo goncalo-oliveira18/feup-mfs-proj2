@@ -210,7 +210,7 @@ method ReverseLines(lines: seq<seq<byte>>) returns (reverse_lines: seq<seq<byte>
   requires forall l :: l in lines ==> ValidBufferSize(|l|)
   requires forall i :: 0 <= i <= |lines| - 1 ==> IsLineValid(lines[i], i == |lines| - 1)
 
-  //We need to ensure that thhe reverse of the lines is correct
+  //We need to ensure that the reverse of the lines is correct
   ensures reverseLines(lines) == reverse_lines
   //each line has a valid structure
   ensures forall i :: 0 <= i <= |reverse_lines| - 1 ==> IsLineValid(reverse_lines[i], i == 0)
