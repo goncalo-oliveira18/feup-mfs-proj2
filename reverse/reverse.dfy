@@ -131,8 +131,12 @@ method SplitIntoLines(buffer: seq<byte>) returns (lines: seq<seq<byte>>)
 
     // Current line being built has no newline yet
     invariant forall j :: 0 <= j < |line| ==> !IsNewLine(line[j])
+    //The lines built are valid
     invariant forall j :: 0 <= j <= |lines| - 1 ==> IsLineValid(lines[j], false)
+    //The lines built so far are smaller than the original buffer, so they can never exceed the buffer size requirement
     invariant forall k :: 0 <= k < |lines| ==> |lines[k]| <= |buffer|
+
+    //The merged lines so far plus the current line being built must also satisfy the buffer size requirement
     invariant ValidBufferSize(|MergeLines(lines)|)
   {
     line := line + [buffer[i]];
@@ -161,13 +165,23 @@ ghost function reverseLines(lines: seq<seq<byte>>): seq<seq<byte>>
 
 // Makes sure that the lenght of the merged lines is the same before and after reversing
 //This is important for the correctness of the reverse, since we need to know that the reversed lines also satisfy the buffer size requirements
-lemma LemmaReverseSameLengthMerged(lines: seq<seq<byte>>)
+lemma {:induction lines} LemmaReverseSameLengthMerged(lines: seq<seq<byte>>)
   ensures |MergeLines(lines)| == |MergeLines(reverseLines(lines))|
 {
   if |lines| == 0 {
   } else {
-    LemmaReverseSameLengthMerged(lines[1..]);
-    LemmaMergeLinesAppend(reverseLines(lines[1..]), lines[0]);
+    //induction hypothesis
+    calc {
+      |MergeLines(lines)|;
+      ==
+      |lines[0]| + |MergeLines(lines[1..])|;
+      == {LemmaReverseSameLengthMerged(lines[1..]);}
+      |lines[0]| + |MergeLines(reverseLines(lines[1..]))|; //by the induction hypothesis
+      == {LemmaMergeLinesAppend(reverseLines(lines[1..]), lines[0]); }
+      |MergeLines(reverseLines(lines[1..]) + [lines[0]])|; //by LemmaMergeLinesAppend
+      == 
+      |MergeLines(reverseLines(lines))|; //by the definition of reverseLines
+    }
   }
 }
 
