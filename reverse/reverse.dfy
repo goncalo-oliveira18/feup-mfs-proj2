@@ -277,24 +277,28 @@ lemma MergeLinesStep(lines: seq<seq<byte>>, i: int)
       MergeLines(lines[..1]);
     }
   } else {
-    // Induction hypothesis on the tail
-    MergeLinesStep(lines[1..], i - 1);
-
-    //helpers for the calc steps below
-    assert (lines[1..])[..(i-1)] == lines[1..i];
-    assert (lines[1..])[..i] == lines[1..i+1];
-
+    // Induction hypothesis
     calc {
       MergeLines(lines[..i]) + lines[i];
+
       ==
+
       (lines[0] + MergeLines(lines[1..i])) + lines[i];
+
       ==
+
       lines[0] + (MergeLines(lines[1..i]) + lines[i]);
-        
-      ==
+
+      == {assert (lines[1..])[..i] == lines[1..i+1]; 
+          assert (lines[1..])[..(i-1)] == lines[1..i]; 
+          MergeLinesStep(lines[1..], i - 1);}
+
       lines[0] + MergeLines(lines[1..i+1]);
-        
-      ==
+
+      == {LemmaMergeLinesAppend(lines[1..i+1], lines[0]);} 
+
+      //lines[0] + MergeLines(lines[1..i+1]) == MergeLines([lines[0]] + lines[1..i+1]) == MergeLines(lines[..i+1])
+
       MergeLines(lines[..i+1]);
     }
   }
