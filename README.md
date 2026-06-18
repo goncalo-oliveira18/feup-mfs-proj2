@@ -26,6 +26,8 @@
         - [Design Decision: KMPMatcher Returns All Matches](#design-decision-kmpmatcher-returns-all-matches)
         - [Position Mode (-p flag)](#position-mode--p-flag-1)
         - [Unix Line Mode (default): Single-Pass Architecture](#unix-line-mode-default-single-pass-architecture)
+    - [Conclusion](#conclusion)
+        - [Future Work](#future-work)
 
 ## Introduction
 This report describes the design and implementation of two verified file-manipulation utilities written in **Dafny**: a **line-reverse utility** (`reverse.dfy`) and a **grep utility** (`grep.dfy`). Both programs rely on the I/O extension provided by `Io.dfy` / `IoNative.cs` to interact with the file system and command-line arguments.
@@ -117,6 +119,15 @@ When a word appears multiple times in the same line, `KMPMatcher` produces multi
 
 #### Verification of GrepLinesKMP
 As in the naive version, `matching_indices` is a ghost sequence used to formally specify order preservation and index correctness. The `IsOrdered` predicate (also used for `shifts` and `offsets`) keeps these invariants concise. Offsets monotonicity (`IsOrdered(offsets)`) is proved in `SplitIntoLinesWithOffsets` and passed as a precondition to `GrepLinesKMP`, simplifying the inner loop reasoning.
+
+
+## Conclusion
+
+
+### Future work
+
+- KMP completeness for GrepLinesKMP: the current postcondition guarantees correctness (every returned line contains the word) and order preservation, but does not formally prove that every matching line is returned (completeness), due to the added complexity of cross-line boundary reasoning.
+
 
 ## References
 
