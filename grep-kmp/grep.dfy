@@ -302,7 +302,6 @@ method KMPMatcher(T: seq<byte>, P: seq<byte>) returns (shifts: seq<nat>)
 
     // A full match can only newly end at i+1 (start i+1-m), and exactly when q reached m.
     ghost var qFull := q;
-    ghost var newMatch := m <= i + 1 && MatchAt(P, T, i + 1 - m);
 
     // Record the shift and reset via π (CLRS lines 10-12); LemmaFallback re-establishes maximality.
     if q == m {
@@ -328,8 +327,7 @@ method KMPMatcher(T: seq<byte>, P: seq<byte>) returns (shifts: seq<nat>)
 // or -1 if no match exists. Used with the -p flag.
 method GrepKMP(word: seq<byte>, buffer: seq<byte>) returns (pos: int32)
   requires ValidBufferSize(|buffer|)
-  ensures pos >= 0 ==> MatchAt(word, buffer, pos as nat)
-  ensures pos < 0 <==> !IsSubstring(word, buffer)
+  ensures pos >= 0 <==> IsSubstring(word, buffer)
   ensures pos >= 0 ==> IsFirstOccurence(word, buffer, pos as nat)
 {
   if |word| == 0 {
@@ -538,7 +536,7 @@ method {:main} Main(ghost env:HostEnvironment)
   LemmaCharByteRoundtrip(search_word[..]); // sanity check: conversion is lossless
   
   var ok, buffer := ReadFileIntoBuffer(filename, env);
-  if ! ok{
+  if !ok{
     return;
   }
 
