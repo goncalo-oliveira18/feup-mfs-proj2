@@ -1,0 +1,25 @@
+# Dafny generated files
+*.exe
+*.mdb
+*-cs.dtr
+*.dll
+*.deps.json
+*.runtimeconfig.json
+*.pdb
+
+# C# build artifacts
+obj/
+bin/
+*.csproj.user
+*.csproj.FileListAbsolute.txt
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db

@@ -10,14 +10,30 @@
 
 ## Table of Contents
 
+1. [Introduction](#introduction)
+2. [Accomplished Work](#accomplished-work)
+    - [File Reverse Utility](#file-reverse-utility)
+        - [Algorithm](#algorithm)
+        - [Verification of ReverseLines](#verification-of-reverselines)
+        - [Verification MergeLinesToBuffer](#verification-mergelinestobuffer)
+    - [Grep Naive](#grep-naive)
+        - [Algorithm](#algorithm-1)
+        - [Position Mode (-p flag)](#position-mode--p-flag)
+        - [Unix Line Mode (default)](#unix-line-mode-default)
+        - [Verification of GrepLines](#verification-of-greplines)
+    - [Grep KMP](#grep-kmp)
+        - [Algorithm](#algorithm-2)
+        - [Design Decision: KMPMatcher Returns All Matches](#design-decision-kmpmatcher-returns-all-matches)
+        - [Position Mode (-p flag)](#position-mode--p-flag-1)
+        - [Unix Line Mode (default): Single-Pass Architecture](#unix-line-mode-default-single-pass-architecture)
 
 ## Introduction
+This report describes the design and implementation of two verified file-manipulation utilities written in **Dafny**: a **line-reverse utility** (`reverse.dfy`) and a **grep utility** (`grep.dfy`). Both programs rely on the I/O extension provided by `Io.dfy` / `IoNative.cs` to interact with the file system and command-line arguments.
 
 
 ## Accomplished Work
-Describe the work you have accomplished so far, and any work you have left to do. Describe also any extras you have implemented beyond the requirements.
 
-### Reverse
+### File Reverse Utility
 
 #### Algorithm
 
