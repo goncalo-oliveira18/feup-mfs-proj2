@@ -30,7 +30,7 @@ ghost predicate IsSubstring(word: seq<byte>, buffer: seq<byte>)
 
 
 // Strongest correctness property for Grep: pos is a match and no earlier match exists
-ghost predicate IsFirstOccurence(word: seq<byte>, buffer: seq<byte>, pos: nat)
+ghost predicate IsFirstOccurrence(word: seq<byte>, buffer: seq<byte>, pos: nat)
 {
   MatchAt(word, buffer, pos) &&
   forall i :: 0 <= i < pos ==> !MatchAt(word, buffer, i)
