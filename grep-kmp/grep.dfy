@@ -166,12 +166,56 @@ ensures forall x :: 1 <= x < |pi| ==> pi[x] <= pi[x-1] + 1
   return pi_array[..];
 }
 
+// In an ordered (strictly increasing) sequence, the first element is the minimum.
+// Used by GrepKMP to turn "every match is in shifts" into "shifts[0] is the first match".
+lemma LemmaFirstIsMin(s: seq<nat>, x: nat)
+  requires IsOrdered(s)
+  requires x in s
+  ensures |s| > 0 && s[0] <= x
+{
+  var j :| 0 <= j < |s| && s[j] == x;
+  if j > 0 {
+    assert s[0] < s[j];
+  }
+}
+
+// Transports the prefix-function fallback (CLRS Lemma 32.5) onto the text. Given that
+// P[..L] occurs as a suffix of T ending at position e, the longest border pi[L-1]:
+//   (1) is itself such a suffix, and
+//   (2) is the next candidate down — no length strictly between pi[L-1] and L is a suffix.
+// Used both during the search fallback (L = q) and after a full match resets q (L = m).
+lemma LemmaFallback(P: seq<byte>, T: seq<byte>, pi: seq<nat>, L: nat, e: nat)
+  requires |pi| == |P|
+  requires 1 <= L <= |P| && L <= e <= |T|
+  requires forall x :: 0 <= x < |pi| ==> pi[x] <= x
+  requires forall q :: 1 <= q < |P| ==> IsMaxProperPrefixSuffix(P, q, pi[q])
+  requires P[..L] == T[e - L .. e]
+  ensures P[..pi[L - 1]] == T[e - pi[L - 1] .. e]
+  ensures forall k :: pi[L - 1] < k < L ==> P[..k] != T[e - k .. e]
+{
+  var b := pi[L - 1];
+  // The length-b suffix of P[..L] == T[e-L..e] coincides on both sides.
+  assert T[e - b .. e] == T[e - L .. e][L - b .. L];
+  if L >= 2 { assert IsProperPrefixSuffix(P, L - 1, b); } // b is a border of P[..L]
+  forall k | b < k < L
+    ensures P[..k] != T[e - k .. e]
+  {
+    if P[..k] == T[e - k .. e] {
+      assert T[e - k .. e] == T[e - L .. e][L - k .. L];
+      assert IsProperPrefixSuffix(P, L - 1, k); // contradicts maximality of pi[L-1]
+    }
+  }
+}
+
 // Searches for all occurrences of pattern P in text T using the KMP algorithm.
 // Returns the starting positions of all matches in order (CLRS KMP-MATCHER).
 method KMPMatcher(T: seq<byte>, P: seq<byte>) returns (shifts: seq<nat>)
   requires |P| >= 1 && |T| >= 0
   ensures IsOrdered(shifts)
+  // Soundness: every recorded shift is a genuine match
   ensures forall x :: 0 <= x < |shifts| ==> MatchAt(P, T, shifts[x])
+  // Completeness: every match in the text is recorded
+  ensures forall s :: 0 <= s && MatchAt(P, T, s) ==> s in shifts
 {
   var n := |T|;
   var m := |P|;
@@ -190,29 +234,66 @@ method KMPMatcher(T: seq<byte>, P: seq<byte>) returns (shifts: seq<nat>)
   invariant forall x :: 0 <= x < |shifts| ==> MatchAt(P, T, shifts[x])
   // The prefix of P of length q perfectly matches the text slice ending at i
   invariant P[..q] == T[i - q .. i]
+  // (MAXIMALITY) q is the LONGEST proper prefix of P that is a suffix of T[..i].
+  // No longer proper prefix can also be a suffix of the processed text.
+  invariant forall k :: q < k < m && k <= i ==> P[..k] != T[i - k .. i]
+  // (COMPLETENESS) Every full match that ends at or before i has already been recorded.
+  invariant forall s :: 0 <= s && s + m <= i && MatchAt(P, T, s) ==> s in shifts
   {
-    // Fall back through π*(q) until we find a character match or exhaust candidates
-    // (CLRS lines 6-7: simulates automaton state transitions via the prefix function)
+    // Fall back through π*(q) until the next character matches or candidates run out
+    // (CLRS lines 6-7). LemmaFallback both keeps the prefix matched (P[..q] == T[i-q..i])
+    // and guarantees no candidate is skipped (the invariant below).
     while q > 0 && P[q] != T[i]
-      invariant 0 <= q
-      decreases q
+      invariant 0 <= q < m && q <= i
       invariant P[..q] == T[i - q .. i]
+      // No proper prefix of P longer than q that is a suffix of T[..i] can be extended by T[i].
+      invariant forall k :: q < k < m && k <= i ==> (P[..k] == T[i - k .. i] ==> P[k] != T[i])
+      decreases q
     {
+      LemmaFallback(P, T, pi, q, i);
       q := pi[q - 1];
     }
+    ghost var qe := q; // post-fallback length: either 0, or P[qe] == T[i]
 
-    // Extend the match by one character if possible (CLRS line 8-9)
+    // Extend the match by one character if possible (CLRS lines 8-9).
     assert P[q] == T[i] ==> P[..q + 1] == T[i - q .. i + 1];
     if P[q] == T[i] {
       q := q + 1;
     }
+    assert P[..q] == T[i + 1 - q .. i + 1];
 
-    // A full match has been found: record the shift and reset via π (CLRS lines 10-12)
+    // (MAXIMALITY for i+1) q is now the longest prefix of P (up to the full length m) that
+    // is a suffix of T[..i+1]: a longer one, with its last char dropped, would be an
+    // extendable suffix at i longer than qe — impossible by the invariant above (Lemma 32.6).
+    forall k | q < k <= m && k <= i + 1
+      ensures P[..k] != T[i + 1 - k .. i + 1]
+    {
+      if P[..k] == T[i + 1 - k .. i + 1] {
+        assert P[..k - 1] == P[..k][..k - 1] == T[i + 1 - k .. i + 1][..k - 1] == T[i - (k - 1) .. i];
+        assert P[k - 1] == P[..k][k - 1] == T[i + 1 - k .. i + 1][k - 1] == T[i];
+      }
+    }
+
+    // A full match can only newly end at i+1 (start i+1-m), and exactly when q reached m.
+    ghost var qFull := q;
+    ghost var newMatch := m <= i + 1 && MatchAt(P, T, i + 1 - m);
+
+    // Record the shift and reset via π (CLRS lines 10-12); LemmaFallback re-establishes maximality.
     if q == m {
       shifts := shifts + [i - m + 1];
-      q := pi[q - 1]; 
+      LemmaFallback(P, T, pi, m, i + 1);
+      q := pi[m - 1];
     }
-    
+
+    // (COMPLETENESS for i+1) matches ending at or before i are carried by the invariant; the
+    // only possible new one, at i+1-m, was just recorded iff q had reached m (else ruled out).
+    forall s | 0 <= s && s + m <= i + 1 && MatchAt(P, T, s)
+      ensures s in shifts
+    {
+      // s == i+1-m forces qFull == m (else maximality at k == m contradicts the match),
+      // so s was just appended; smaller matches are carried by the loop invariant.
+      if s + m == i + 1 { assert qFull < m ==> P[..m] != T[i + 1 - m .. i + 1]; }
+    }
   }
   return shifts;
 }
@@ -222,16 +303,35 @@ method KMPMatcher(T: seq<byte>, P: seq<byte>) returns (shifts: seq<nat>)
 method GrepKMP(word: seq<byte>, buffer: seq<byte>) returns (pos: int32)
   requires ValidBufferSize(|buffer|)
   ensures pos >= 0 ==> MatchAt(word, buffer, pos as nat)
-  // KMPMatcher still missing completeness (ensure that all matches are in shifts)
-  //ensures pos < 0 <==> !IsSubstring(word, buffer)
-  //ensures pos >= 0 ==> IsFirstOccurence(word, buffer, pos as nat)
+  ensures pos < 0 <==> !IsSubstring(word, buffer)
+  ensures pos >= 0 ==> IsFirstOccurence(word, buffer, pos as nat)
 {
   if |word| == 0 {
+    // The empty word matches at position 0 of any buffer.
+    assert MatchAt(word, buffer, 0);
     return 0;
   }
   var shifts := KMPMatcher(buffer, word);
   if |shifts| == 0 {
+    // Completeness: if any match existed it would be in shifts, but shifts is empty.
+    if IsSubstring(word, buffer) {
+      var i :| 0 <= i <= |buffer| - |word| && MatchAt(word, buffer, i);
+      assert i in shifts;
+      assert false;
+    }
     return -1;
+  }
+
+  // shifts[0] is a genuine match (soundness) and, since shifts is ordered and complete,
+  // it is the earliest match in the buffer.
+  assert MatchAt(word, buffer, shifts[0]);
+  forall i | 0 <= i < shifts[0]
+    ensures !MatchAt(word, buffer, i)
+  {
+    if MatchAt(word, buffer, i) {
+      LemmaFirstIsMin(shifts, i); // i in shifts ==> shifts[0] <= i, contradicting i < shifts[0]
+      assert false;
+    }
   }
   return shifts[0] as int32;
 }
