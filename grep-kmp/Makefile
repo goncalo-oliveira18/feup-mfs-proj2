@@ -1,6 +1,6 @@
 DAFNY ?= $(HOME)/.vscode/extensions/dafny-lang.ide-vscode-3.5.4/out/resources/4.11.0/github/dafny/Dafny
 OPTS ?=
-DFY ?= $(firstword $(filter-out Io.dfy,$(wildcard *.dfy)))
+DFY ?= grep.dfy
 STEM := $(basename $(notdir $(DFY)))
 NATIVE_CS ?= $(wildcard *Native.cs)
 OUTPUT_SUFFIXES := .exe .mdb -cs.dtr .cs .dll .deps.json .runtimeconfig.json .pdb .csproj
