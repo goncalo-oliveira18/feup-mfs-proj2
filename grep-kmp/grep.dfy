@@ -305,6 +305,7 @@ method KMPMatcher(T: seq<byte>, P: seq<byte>) returns (shifts: seq<nat>)
 
     // Record the shift and reset via π (CLRS lines 10-12); LemmaFallback re-establishes maximality.
     if q == m {
+      assert MatchAt(P, T, i - m + 1);
       shifts := shifts + [i - m + 1];
       LemmaFallback(P, T, pi, m, i + 1);
       q := pi[m - 1];
@@ -483,6 +484,7 @@ method GrepLinesKMP(word: seq<byte>, buffer: seq<byte>, lines: seq<seq<byte>>, o
     // Only add if word fits entirely within line li (no cross-boundary matches)
     if li < |lines| && offsets[li] <= s && s + |word| <= offsets[li] + |lines[li]| {
       if lastAdded != li {
+        assert buffer[offsets[li] .. offsets[li] + |lines[li]|] == lines[li];
         assert forall k :: 0 <= k < |word| ==> lines[li][s - offsets[li] + k] == word[k];
         assert MatchAt(word, lines[li], s - offsets[li]);
         matching_lines := matching_lines + [lines[li]];
